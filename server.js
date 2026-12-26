@@ -46,15 +46,15 @@ const PROMO_CODES = {
   COAST2026: { type: "fixed", amount: 150, label: "Guest Discount ($150 off)", active: true },
   MILITARY10: { type: "percent", amount: 10, label: "Military Discount (10% off)", active: true },
   WELCOME25: { type: "fixed", amount: 25, label: "Welcome Promo ($25 off)", active: true },
-  FIXED1000: { type: "override", amount: 1000, label: "Special Rate - Total $1,000.00", active: true },
+  FIXED1000: { type: "override", amount: 1000, label: "Special Rate - Total $1,000.00", active: false },
 };
 
 // Raffle winner code: lodging is free for the first `freeNights` nights; the guest
 // still pays the cleaning fee (plus tax on it). This repo is public, so only a salted
 // hash of the code is stored here. Set active to false once the winner has booked.
 const WINNER_CODE = {
-  salt: "631e150347755238cce57a9688cf8e4f",
-  hash: "85e79517054e7ebb830353877038673b27acf1b6babb7c83c38e0b087bbc0486",
+  salt: "b7b416a44eb28eda728393f44b4c4312",
+  hash: "811dc3735e21310c787f0f4642c1b2f2ac1c0a3d2eeff4f8281142a62033da46",
   freeNights: 2,
   label: "Tigers Raffle Winner (2 nights free)",
   active: true,
@@ -63,7 +63,7 @@ const WINNER_CODE = {
 function isWinnerCode(raw) {
   if (!WINNER_CODE.active) return false;
   const code = raw.replace(/[^A-Z0-9]/g, "");
-  if (!/^TIGERS[A-Z0-9]{8}$/.test(code)) return false;
+  if (!/^TIGERS[A-Z0-9]{4,20}$/.test(code)) return false;
   const hash = crypto.scryptSync(code, WINNER_CODE.salt, 32);
   return crypto.timingSafeEqual(hash, Buffer.from(WINNER_CODE.hash, "hex"));
 }
