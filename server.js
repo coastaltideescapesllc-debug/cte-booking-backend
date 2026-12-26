@@ -49,6 +49,25 @@ const PROMO_CODES = {
   FIXED1000: { type: "override", amount: 1000, label: "Special Rate - Total $1,000.00", active: true },
 };
 
+// Raffle winner code: lodging is free for the first `freeNights` nights; the guest
+// still pays the cleaning fee (plus tax on it). This repo is public, so only a salted
+// hash of the code is stored here. Set active to false once the winner has booked.
+const WINNER_CODE = {
+  salt: "631e150347755238cce57a9688cf8e4f",
+  hash: "85e79517054e7ebb830353877038673b27acf1b6babb7c83c38e0b087bbc0486",
+  freeNights: 2,
+  label: "Tigers Raffle Winner (2 nights free)",
+  active: true,
+};
+
+function isWinnerCode(raw) {
+  if (!WINNER_CODE.active) return false;
+  const code = raw.replace(/[^A-Z0-9]/g, "");
+  if (!/^TIGERS[A-Z0-9]{8}$/.test(code)) return false;
+  const hash = crypto.scryptSync(code, WINNER_CODE.salt, 32);
+  return crypto.timingSafeEqual(hash, Buffer.from(WINNER_CODE.hash, "hex"));
+}
+
 const FR_RATES = [
   { start: "2026-01-01", end: "2026-02-28", nightly: 189, weekend: 209, weekly: 1250, monthly: 3300, minStay: 3 },
   { start: "2026-03-01", end: "2026-03-07", nightly: 229, weekend: 249, weekly: 1525, monthly: 4900, minStay: 3 },
@@ -198,12 +217,14 @@ function computeBooking(input) {
   }
 
   // ── Standard lodging calculation ──────────────────────────────────────────
-  let lodging = 0, minStayRequired = 1;
+  const isWinner = isWinnerCode(promoRaw);
+  let lodging = 0, winnerFree = 0, minStayRequired = 1;
   for (let i = 0; i < nights; i++) {
     const d = new Date(ciDate.getTime() + i * 86400000);
     const rr = nightlyRateWithPlan(d, nights, ratePlan);
     if (!rr.ok) return { ok: false, error: rr.reason };
     lodging += rr.rate;
+    if (isWinner && i < WINNER_CODE.freeNights) winnerFree += rr.rate;
     minStayRequired = Math.max(minStayRequired, rr.minStay || 1);
   }
 
@@ -213,14 +234,19 @@ function computeBooking(input) {
   let lodgingPreTax = lodging + CLEANING_FEE;
   let discountApplied = false, discountAmount = 0;
 
-  if (ratePlan !== "floridarentals" && inDiscountWindow(ciDate, coDate)) {
+  if (!isWinner && ratePlan !== "floridarentals" && inDiscountWindow(ciDate, coDate)) {
     discountApplied = true;
     discountAmount = lodgingPreTax * DIRECT_DISCOUNT_RATE;
     lodgingPreTax -= discountAmount;
   }
 
   let promoCode = "", promoDiscount = 0, promoLabel = "";
-  if (promoRaw) {
+  if (isWinner) {
+    promoCode = promoRaw;
+    promoLabel = WINNER_CODE.label;
+    promoDiscount = winnerFree;
+    lodgingPreTax -= promoDiscount;
+  } else if (promoRaw) {
     const def = PROMO_CODES[promoRaw];
     if (def && def.active && def.type !== "override") {
       promoCode = promoRaw;
@@ -248,6 +274,7 @@ function computeBooking(input) {
       promoCode, promoDiscount: round2(promoDiscount), promoLabel,
       promoOverride: false,
       lodgingPreTaxTotal: round2(lodgingPreTax),
+      cleaningOnly: isWinner && nights <= WINNER_CODE.freeNights,
       lodgingTaxAmount: round2(lodgingTax),
       golfCartSelected: wantsGolfCart,
       golfCartBase: round2(golfCartBase),
@@ -327,7 +354,9 @@ function buildLineItems(b) {
   const datesLabel = (b.checkin && b.checkout) ? (" (" + b.checkin + " to " + b.checkout + nightsLabel + ")") : "";
 
   const hasReduction = positiveCents(b.discountAmount) > 0 || positiveCents(b.promoDiscount) > 0;
-  const lodgingName = hasReduction
+  const lodgingName = b.cleaningOnly
+    ? ("Cleaning Fee - Raffle Winner Stay" + datesLabel)
+    : hasReduction
     ? ("Lodging & Cleaning (after discounts)" + datesLabel)
     : ("Lodging & Cleaning" + datesLabel);
 
