@@ -49,13 +49,13 @@ const PROMO_CODES = {
   FIXED1000: { type: "override", amount: 1000, label: "Special Rate - Total $1,000.00", active: false },
 };
 
-// Raffle winner code: lodging is free for the first `freeNights` nights; the guest
+// Raffle winner code: lodging is free for the nights listed in `freeNights`; the guest
 // still pays the cleaning fee (plus tax on it). This repo is public, so only a salted
 // hash of the code is stored here. Set active to false once the winner has booked.
 const WINNER_CODE = {
-  salt: "b7b416a44eb28eda728393f44b4c4312",
-  hash: "811dc3735e21310c787f0f4642c1b2f2ac1c0a3d2eeff4f8281142a62033da46",
-  freeNights: 2,
+  salt: "6ec25c18cdfe6cf2510c391156ccf890",
+  hash: "c816b558cf7621e0206bd046e40cbf8768c31897652c08c37988be2323fd878f",
+  freeNights: ["2027-02-15", "2027-02-16"], // only these nights are free; other dates pay the regular rate
   label: "Tigers Raffle Winner (2 nights free)",
   active: true,
 };
@@ -63,7 +63,7 @@ const WINNER_CODE = {
 function isWinnerCode(raw) {
   if (!WINNER_CODE.active) return false;
   const code = raw.replace(/[^A-Z0-9]/g, "");
-  if (!/^TIGERS[A-Z0-9]{4,20}$/.test(code)) return false;
+  if (!/^TIGER[A-Z0-9]{4,20}$/.test(code)) return false;
   const hash = crypto.scryptSync(code, WINNER_CODE.salt, 32);
   return crypto.timingSafeEqual(hash, Buffer.from(WINNER_CODE.hash, "hex"));
 }
@@ -217,20 +217,21 @@ function computeBooking(input) {
   }
 
   // ── Standard lodging calculation ──────────────────────────────────────────
-  const isWinner = isWinnerCode(promoRaw);
-  let lodging = 0, winnerFree = 0, minStayRequired = 1;
+  const winnerCode = isWinnerCode(promoRaw);
+  let lodging = 0, winnerFree = 0, winnerNights = 0, minStayRequired = 1;
   for (let i = 0; i < nights; i++) {
     const d = new Date(ciDate.getTime() + i * 86400000);
     const rr = nightlyRateWithPlan(d, nights, ratePlan);
     if (!rr.ok) return { ok: false, error: rr.reason };
     lodging += rr.rate;
-    if (isWinner && i < WINNER_CODE.freeNights) winnerFree += rr.rate;
+    if (winnerCode && WINNER_CODE.freeNights.includes(isoKey(d))) { winnerFree += rr.rate; winnerNights++; }
     minStayRequired = Math.max(minStayRequired, rr.minStay || 1);
   }
 
   if (ratePlan === "floridarentals" && nights < minStayRequired)
     return { ok: false, error: "Minimum stay for these dates is " + minStayRequired + " nights." };
 
+  const isWinner = winnerNights > 0;
   let lodgingPreTax = lodging + CLEANING_FEE;
   let discountApplied = false, discountAmount = 0;
 
@@ -274,7 +275,7 @@ function computeBooking(input) {
       promoCode, promoDiscount: round2(promoDiscount), promoLabel,
       promoOverride: false,
       lodgingPreTaxTotal: round2(lodgingPreTax),
-      cleaningOnly: isWinner && nights <= WINNER_CODE.freeNights,
+      cleaningOnly: isWinner && winnerNights === nights,
       lodgingTaxAmount: round2(lodgingTax),
       golfCartSelected: wantsGolfCart,
       golfCartBase: round2(golfCartBase),
